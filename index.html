@@ -1,0 +1,1594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D CAD Pulley Systems &amp; Mechanical Advantage Simulator</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Three.js r128 & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <style>
+        :root {
+            --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            --font-mono: 'JetBrains Mono', monospace;
+        }
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: var(--font-sans);
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .font-mono-tech {
+            font-family: var(--font-mono);
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            touch-action: none; /* Crucial for smooth mobile 1-finger orbit & 2-finger pinch */
+            z-index: 1;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+
+        /* Glassmorphic HUD Panels */
+        .cad-glass-dark {
+            background: rgba(15, 23, 42, 0.82);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            color: #f8fafc;
+        }
+        .cad-glass-light {
+            background: rgba(255, 255, 255, 0.86);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(15, 23, 42, 0.12);
+            color: #0f172a;
+        }
+
+        /* Custom Range Sliders */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 6px;
+            border-radius: 999px;
+            background: rgba(100, 116, 139, 0.35);
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #3b82f6;
+            border: 2px solid #ffffff;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+            cursor: pointer;
+            transition: transform 0.15s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:active {
+            transform: scale(1.18);
+        }
+
+        /* 2D Projected 3D Callout Labels */
+        #labels-layer {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 5;
+            overflow: hidden;
+        }
+        .cad-label {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            white-space: nowrap;
+            pointer-events: none;
+            transition: opacity 0.15s ease;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            font-weight: 600;
+            padding: 2px 6px;
+            border-radius: 6px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.22);
+        }
+        .cad-label-dim {
+            background: rgba(15, 23, 42, 0.86);
+            color: #e2e8f0;
+            border: 1px solid rgba(148, 163, 184, 0.45);
+        }
+        .cad-label-load {
+            background: rgba(220, 38, 38, 0.92);
+            color: #ffffff;
+            border: 1px solid rgba(254, 202, 202, 0.6);
+        }
+        .cad-label-effort {
+            background: rgba(22, 163, 74, 0.92);
+            color: #ffffff;
+            border: 1px solid rgba(187, 247, 208, 0.6);
+        }
+        .cad-label-tension {
+            background: rgba(2, 132, 199, 0.9);
+            color: #ffffff;
+            border: 1px solid rgba(186, 230, 253, 0.6);
+            font-size: 10px;
+            padding: 1px 5px;
+        }
+
+        /* Scrollbar styling */
+        .custom-scroll::-webkit-scrollbar {
+            width: 5px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.4);
+            border-radius: 999px;
+        }
+
+        /* Toast notification */
+        #toast {
+            transition: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100">
+
+    <!-- 3D WebGL Viewport -->
+    <div id="canvas-container"></div>
+
+    <!-- 2D Projected CAD Dimensions & Force Vector Labels -->
+    <div id="labels-layer"></div>
+
+    <!-- TOP HEADER BAR -->
+    <header class="fixed top-0 left-0 right-0 z-20 p-2 sm:p-3 pointer-events-none flex items-center justify-between gap-2">
+        <!-- Brand & Active System Badge -->
+        <div id="header-card" class="cad-glass-dark pointer-events-auto rounded-2xl px-3 py-2 flex items-center gap-2.5 shadow-lg">
+            <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-400 flex items-center justify-center shadow-inner shrink-0">
+                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <circle cx="12" cy="7" r="3.5"/>
+                    <circle cx="12" cy="17" r="3.5"/>
+                    <path d="M8.5 7v10M15.5 7v10M12 2v1.5M12 20.5V22"/>
+                </svg>
+            </div>
+            <div class="leading-tight">
+                <div class="text-xs sm:text-sm font-bold tracking-tight flex items-center gap-1.5">
+                    <span>PulleyCAD 3D</span>
+                    <span id="header-ima-badge" class="font-mono-tech text-[10px] px-1.5 py-0.5 rounded-md bg-blue-500/20 text-blue-400 border border-blue-400/30">4:1</span>
+                </div>
+                <div id="header-sys-name" class="text-[10px] sm:text-xs opacity-70 truncate max-w-[140px] sm:max-w-[220px]">Double Block &amp; Tackle</div>
+            </div>
+        </div>
+
+        <!-- Top Right Action Buttons -->
+        <div class="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
+            <button id="btn-guide" class="cad-glass-dark hover:bg-blue-600/20 px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-md transition active:scale-95" title="Physics Formulae & School Project Guide">
+                <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+                <span class="hidden sm:inline">Project Guide</span>
+            </button>
+
+            <button id="btn-theme" class="cad-glass-dark hover:bg-slate-500/20 p-2 rounded-xl shadow-md transition active:scale-95" title="Toggle Studio Light / Blueprint Dark Theme">
+                <svg id="icon-sun" class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+                <svg id="icon-moon" class="w-4 h-4 text-indigo-500 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+            </button>
+
+            <!-- Export CAD Menu -->
+            <div class="relative">
+                <button id="btn-export-toggle" class="cad-glass-dark hover:bg-emerald-600/20 px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-md transition active:scale-95">
+                    <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                    <span class="hidden sm:inline">Export CAD</span>
+                </button>
+                <div id="export-dropdown" class="hidden absolute right-0 mt-2 w-44 cad-glass-dark rounded-xl p-1.5 shadow-xl z-30">
+                    <button id="btn-export-stl" class="w-full text-left px-3 py-2 rounded-lg text-xs font-medium hover:bg-blue-500/20 flex items-center justify-between transition">
+                        <span>Export .STL</span>
+                        <span class="font-mono-tech text-[10px] opacity-60">3D Print</span>
+                    </button>
+                    <button id="btn-export-obj" class="w-full text-left px-3 py-2 rounded-lg text-xs font-medium hover:bg-blue-500/20 flex items-center justify-between transition">
+                        <span>Export .OBJ</span>
+                        <span class="font-mono-tech text-[10px] opacity-60">CAD Mesh</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- FLOATING FORCE MULTIPLIER TELEMETRY WIDGET (Top-Left below header on Desktop, Compact Bar on Mobile) -->
+    <div id="telemetry-widget" class="fixed top-16 left-2 sm:left-3 z-10 pointer-events-auto w-[calc(100%-1rem)] sm:w-80 cad-glass-dark rounded-2xl p-3 shadow-xl">
+        <div class="flex items-center justify-between mb-2">
+            <span class="text-[10px] uppercase tracking-wider font-bold opacity-70">Force Advantage</span>
+            <span id="multiplier-badge" class="font-mono-tech text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-400/30">
+                4.0× MULTIPLIER • 75% LESS EFFORT
+            </span>
+        </div>
+
+        <!-- Side-by-Side Effort vs Load Comparison -->
+        <div class="grid grid-cols-2 gap-2">
+            <div class="rounded-xl p-2 bg-emerald-500/10 border border-emerald-500/25">
+                <div class="text-[10px] font-semibold text-emerald-400 uppercase">Effort Input</div>
+                <div id="val-effort-n" class="font-mono-tech text-base sm:text-lg font-bold text-emerald-300">147.2 N</div>
+                <div id="val-effort-kg" class="font-mono-tech text-[10px] opacity-70">≈ 15.0 kgf</div>
+            </div>
+            <div class="rounded-xl p-2 bg-red-500/10 border border-red-500/25">
+                <div class="text-[10px] font-semibold text-red-400 uppercase">Load Lifted</div>
+                <div id="val-load-n" class="font-mono-tech text-base sm:text-lg font-bold text-red-300">588.6 N</div>
+                <div id="val-load-kg" class="font-mono-tech text-[10px] opacity-70">60.0 kg mass</div>
+            </div>
+        </div>
+
+        <!-- Compact Work & Distance Strip -->
+        <div class="mt-2 pt-2 border-t border-slate-500/20 grid grid-cols-3 gap-1 text-center">
+            <div>
+                <div class="text-[9px] uppercase opacity-60">Strands (IMA)</div>
+                <div id="val-strands" class="font-mono-tech text-xs font-bold text-cyan-400">4 (4:1)</div>
+            </div>
+            <div>
+                <div class="text-[9px] uppercase opacity-60">Pull Δd / Lift Δh</div>
+                <div id="val-dist" class="font-mono-tech text-xs font-bold">0.00 / 0.00m</div>
+            </div>
+            <div>
+                <div class="text-[9px] uppercase opacity-60">Work In / Out</div>
+                <div id="val-work" class="font-mono-tech text-xs font-bold">0 / 0 J</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- CAMERA & VIEWPORT QUICK BAR (Floating Bottom-Left on Desktop, Hidden/Inside Drawer on Tiny Mobile) -->
+    <div id="camera-bar" class="hidden md:flex fixed bottom-3 left-3 z-10 pointer-events-auto cad-glass-dark rounded-2xl p-1.5 items-center gap-1 shadow-xl">
+        <button data-cam="iso" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 text-white transition">Iso</button>
+        <button data-cam="front" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold hover:bg-slate-500/20 transition">Front</button>
+        <button data-cam="side" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold hover:bg-slate-500/20 transition">Side</button>
+        <button data-cam="top" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold hover:bg-slate-500/20 transition">Top</button>
+        <button data-cam="pulleys" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold hover:bg-slate-500/20 transition">Pulleys</button>
+    </div>
+
+    <!-- MOBILE FLOATING QUICK-PULL BAR (Visible on Mobile when Drawer is Closed) -->
+    <div id="mobile-quick-bar" class="lg:hidden fixed bottom-2 left-2 right-2 z-20 cad-glass-dark rounded-2xl p-2.5 shadow-2xl flex items-center gap-2.5">
+        <button id="btn-play-mobile" class="w-10 h-10 rounded-xl bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center shrink-0 shadow-md active:scale-95 transition" title="Play / Pause Auto Lift">
+            <svg class="w-5 h-5 play-icon" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            <svg class="w-5 h-5 pause-icon hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+        </button>
+        <div class="flex-1 min-w-0">
+            <div class="flex justify-between text-[10px] font-semibold mb-1">
+                <span>Pull Rope / Lift</span>
+                <span id="mobile-lift-pct" class="font-mono-tech text-blue-400">0%</span>
+            </div>
+            <input id="slider-lift-mobile" type="range" min="0" max="100" value="0" step="0.2" class="w-full">
+        </div>
+        <button id="btn-open-drawer" class="px-3 py-2.5 rounded-xl bg-slate-700/80 hover:bg-slate-600 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 active:scale-95 transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
+            <span>Controls</span>
+        </button>
+    </div>
+
+    <!-- MAIN CONTROLS SIDEBAR (Desktop) / COLLAPSIBLE BOTTOM DRAWER (Mobile) -->
+    <aside id="control-drawer" class="fixed z-30 transition-transform duration-300 ease-out
+        bottom-0 left-0 right-0 max-h-[78vh] rounded-t-3xl translate-y-full
+        lg:translate-y-0 lg:top-16 lg:right-3 lg:left-auto lg:bottom-3 lg:w-80 lg:max-h-none lg:rounded-2xl
+        cad-glass-dark shadow-2xl flex flex-col overflow-hidden">
+
+        <!-- Mobile Drawer Handle -->
+        <div class="lg:hidden flex items-center justify-between px-4 py-3 border-b border-slate-500/20">
+            <span class="text-xs font-bold uppercase tracking-wider opacity-80">CAD &amp; Physics Controls</span>
+            <button id="btn-close-drawer" class="p-1.5 rounded-lg bg-slate-500/20 hover:bg-slate-500/30 transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+            </button>
+        </div>
+
+        <!-- Scrollable Controls Body -->
+        <div class="p-3.5 space-y-4 overflow-y-auto custom-scroll flex-1">
+
+            <!-- 1. Pulley System Selector -->
+            <div>
+                <label class="text-[11px] font-bold uppercase tracking-wider opacity-70 block mb-2">1. Pulley Configuration</label>
+                <div class="grid grid-cols-1 gap-1.5" id="system-buttons">
+                    <button data-sys="0" class="sys-btn text-left px-3 py-2 rounded-xl border border-slate-500/25 hover:border-blue-400/60 transition flex items-center justify-between">
+                        <div>
+                            <div class="text-xs font-bold">Single Fixed Pulley</div>
+                            <div class="text-[10px] opacity-65">Redirects force only • 1 strand</div>
+                        </div>
+                        <span class="font-mono-tech text-xs font-bold px-2 py-0.5 rounded-md bg-slate-500/20">1:1</span>
+                    </button>
+                    <button data-sys="1" class="sys-btn text-left px-3 py-2 rounded-xl border border-slate-500/25 hover:border-blue-400/60 transition flex items-center justify-between">
+                        <div>
+                            <div class="text-xs font-bold">Single Movable Pulley</div>
+                            <div class="text-[10px] opacity-65">Halves effort force • 2 strands</div>
+                        </div>
+                        <span class="font-mono-tech text-xs font-bold px-2 py-0.5 rounded-md bg-slate-500/20">2:1</span>
+                    </button>
+                    <button data-sys="2" class="sys-btn text-left px-3 py-2 rounded-xl border border-slate-500/25 hover:border-blue-400/60 transition flex items-center justify-between">
+                        <div>
+                            <div class="text-xs font-bold">Compound / Gun Tackle</div>
+                            <div class="text-[10px] opacity-65">3× force multiplier • 3 strands</div>
+                        </div>
+                        <span class="font-mono-tech text-xs font-bold px-2 py-0.5 rounded-md bg-slate-500/20">3:1</span>
+                    </button>
+                    <button data-sys="3" class="sys-btn text-left px-3 py-2 rounded-xl border border-blue-500 bg-blue-500/15 transition flex items-center justify-between">
+                        <div>
+                            <div class="text-xs font-bold">Double Block &amp; Tackle</div>
+                            <div class="text-[10px] opacity-65">4× force multiplier • 4 strands</div>
+                        </div>
+                        <span class="font-mono-tech text-xs font-bold px-2 py-0.5 rounded-md bg-blue-500 text-white">4:1</span>
+                    </button>
+                    <button data-sys="4" class="sys-btn text-left px-3 py-2 rounded-xl border border-slate-500/25 hover:border-blue-400/60 transition flex items-center justify-between">
+                        <div>
+                            <div class="text-xs font-bold">Triple Block &amp; Tackle</div>
+                            <div class="text-[10px] opacity-65">6× force multiplier • 6 strands</div>
+                        </div>
+                        <span class="font-mono-tech text-xs font-bold px-2 py-0.5 rounded-md bg-slate-500/20">6:1</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 2. Lift Simulation Controls -->
+            <div class="p-3 rounded-xl bg-slate-500/10 border border-slate-500/20 space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-bold uppercase tracking-wider opacity-80">2. Pull Rope / Lift Load</span>
+                    <span id="val-lift-pct" class="font-mono-tech text-xs font-bold text-blue-400">0%</span>
+                </div>
+                <input id="slider-lift" type="range" min="0" max="100" value="0" step="0.2" class="w-full">
+                <div class="flex items-center gap-2">
+                    <button id="btn-play" class="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition">
+                        <svg class="w-4 h-4 play-icon" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                        <svg class="w-4 h-4 pause-icon hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                        <span id="play-label">Auto-Cycle</span>
+                    </button>
+                    <button id="btn-reset" class="py-2 px-3 rounded-xl bg-slate-500/20 hover:bg-slate-500/30 text-xs font-bold active:scale-95 transition">
+                        Reset
+                    </button>
+                </div>
+            </div>
+
+            <!-- 3. Load Mass, Gravity & Friction -->
+            <div class="space-y-3">
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="font-semibold opacity-80">Load Mass</span>
+                        <span id="val-mass-label" class="font-mono-tech font-bold text-red-400">60 kg</span>
+                    </div>
+                    <input id="slider-mass" type="range" min="10" max="200" value="60" step="5" class="w-full">
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="text-[10px] font-bold uppercase opacity-65 block mb-1">Gravity</label>
+                        <select id="select-gravity" class="w-full rounded-xl px-2.5 py-1.5 text-xs font-semibold bg-slate-800/80 text-white border border-slate-600/50 outline-none">
+                            <option value="9.81" selected>Earth (9.81)</option>
+                            <option value="1.62">Moon (1.62)</option>
+                            <option value="3.72">Mars (3.72)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="text-[10px] font-bold uppercase opacity-65 block mb-1">Physics Model</label>
+                        <button id="btn-friction" class="w-full rounded-xl px-2.5 py-1.5 text-xs font-bold border border-emerald-500/40 bg-emerald-500/15 text-emerald-400 transition">
+                            Ideal (100%)
+                        </button>
+                    </div>
+                </div>
+                <div id="friction-readout" class="hidden text-[11px] font-mono-tech px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 flex justify-between">
+                    <span>AMA: <strong id="val-ama">3.40</strong></span>
+                    <span>Eff: <strong id="val-eff">84.9%</strong></span>
+                </div>
+            </div>
+
+            <!-- 4. CAD Viewport & Overlays -->
+            <div class="space-y-2.5 pt-2 border-t border-slate-500/20">
+                <label class="text-[11px] font-bold uppercase tracking-wider opacity-70 block">3. CAD Viewport &amp; Overlays</label>
+
+                <!-- Render Mode -->
+                <div class="grid grid-cols-3 gap-1.5">
+                    <button data-mode="solid" class="mode-btn py-1.5 rounded-xl text-xs font-bold bg-blue-600 text-white transition">Solid</button>
+                    <button data-mode="wireframe" class="mode-btn py-1.5 rounded-xl text-xs font-bold bg-slate-500/20 hover:bg-slate-500/30 transition">Wire</button>
+                    <button data-mode="xray" class="mode-btn py-1.5 rounded-xl text-xs font-bold bg-slate-500/20 hover:bg-slate-500/30 transition">X-Ray</button>
+                </div>
+
+                <!-- Overlay Toggles -->
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="toggle-vectors" class="py-2 px-2.5 rounded-xl text-xs font-bold border border-cyan-500/50 bg-cyan-500/20 text-cyan-300 flex items-center justify-center gap-1.5 transition">
+                        <span class="w-2 h-2 rounded-full bg-cyan-400"></span> Force Vectors
+                    </button>
+                    <button id="toggle-dims" class="py-2 px-2.5 rounded-xl text-xs font-bold border border-blue-500/50 bg-blue-500/20 text-blue-300 flex items-center justify-center gap-1.5 transition">
+                        <span class="w-2 h-2 rounded-full bg-blue-400"></span> Dimensions
+                    </button>
+                </div>
+
+                <!-- Mobile Camera Presets -->
+                <div class="md:hidden pt-1">
+                    <label class="text-[10px] font-bold uppercase opacity-65 block mb-1.5">Camera Views</label>
+                    <div class="grid grid-cols-5 gap-1">
+                        <button data-cam="iso" class="cam-btn py-1.5 rounded-lg text-[11px] font-bold bg-blue-600 text-white">Iso</button>
+                        <button data-cam="front" class="cam-btn py-1.5 rounded-lg text-[11px] font-bold bg-slate-500/20">Front</button>
+                        <button data-cam="side" class="cam-btn py-1.5 rounded-lg text-[11px] font-bold bg-slate-500/20">Side</button>
+                        <button data-cam="top" class="cam-btn py-1.5 rounded-lg text-[11px] font-bold bg-slate-500/20">Top</button>
+                        <button data-cam="pulleys" class="cam-btn py-1.5 rounded-lg text-[11px] font-bold bg-slate-500/20">Zoom</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- PROJECT GUIDE & PHYSICS FORMULAE MODAL -->
+    <div id="guide-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-sm">
+        <div class="cad-glass-dark max-w-xl w-full max-h-[88vh] rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-500/20 flex items-center justify-between">
+                <div>
+                    <h2 class="text-base sm:text-lg font-extrabold">School Project Guide: Mechanical Advantage</h2>
+                    <p class="text-xs opacity-70">How Multiple Pulleys Multiply Your Force</p>
+                </div>
+                <button id="btn-close-guide" class="p-2 rounded-xl bg-slate-500/20 hover:bg-slate-500/30 transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <div class="p-5 space-y-4 overflow-y-auto custom-scroll text-xs sm:text-sm leading-relaxed">
+                <div class="p-3.5 rounded-2xl bg-blue-500/15 border border-blue-400/30">
+                    <div class="font-bold text-blue-300 mb-1">Core Principle: Trading Distance for Force</div>
+                    <p class="opacity-90">
+                        Energy is always conserved (<strong>Work = Force × Distance</strong>). When you add more supporting rope strands to a movable pulley block, the weight of the load splits equally among those strands. You only have to pull with <strong>1/N</strong> of the load's weight—but you must pull the rope <strong>N times farther</strong>!
+                    </p>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 font-mono-tech text-xs">
+                    <div class="p-3 rounded-xl bg-slate-800/70 border border-slate-700">
+                        <div class="text-[10px] uppercase text-cyan-400 mb-1">Ideal Mechanical Advantage</div>
+                        <div class="font-bold text-sm">IMA = N (Supporting Strands)</div>
+                    </div>
+                    <div class="p-3 rounded-xl bg-slate-800/70 border border-slate-700">
+                        <div class="text-[10px] uppercase text-emerald-400 mb-1">Required Effort Force</div>
+                        <div class="font-bold text-sm">F_effort = F_load / AMA</div>
+                    </div>
+                    <div class="p-3 rounded-xl bg-slate-800/70 border border-slate-700">
+                        <div class="text-[10px] uppercase text-amber-400 mb-1">Rope Pull Distance</div>
+                        <div class="font-bold text-sm">Δd = IMA × Δh</div>
+                    </div>
+                    <div class="p-3 rounded-xl bg-slate-800/70 border border-slate-700">
+                        <div class="text-[10px] uppercase text-purple-400 mb-1">Conservation of Energy</div>
+                        <div class="font-bold text-sm">W_in = F_effort × Δd = W_out</div>
+                    </div>
+                </div>
+
+                <div class="space-y-1.5">
+                    <div class="font-bold text-xs uppercase tracking-wider opacity-75">Presentation Tips</div>
+                    <ul class="list-disc pl-5 space-y-1 opacity-85 text-xs">
+                        <li>Switch to <strong>Front View</strong> and turn on <strong>Force Vectors</strong> to let viewers literally count the blue tension arrows supporting the load.</li>
+                        <li>Enable <strong>X-Ray Mode</strong> to show the internal steel axles, bearings, and rope wrapping inside the cheek plates.</li>
+                        <li>Toggle <strong>Realistic Friction</strong> to explain why real-world efficiency is slightly below 100% due to bearing friction.</li>
+                        <li>Use <strong>Export .STL / .OBJ</strong> to open this exact 3D model in TinkerCAD, Fusion 360, or a 3D printer slicer.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOAST NOTIFICATION -->
+    <div id="toast" class="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-xl opacity-0 pointer-events-none translate-y-3">
+        Exported CAD model!
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MAIN 3D CAD ENGINE & PHYSICS SIMULATOR SCRIPT                         -->
+    <!-- ===================================================================== -->
+    <script>
+    (function () {
+        'use strict';
+
+        // -------------------------------------------------------------------
+        // 1. PULLEY SYSTEM CONFIGURATIONS (Exact Tangential Geometry)
+        // -------------------------------------------------------------------
+        const GANTRY_H = 2.40;
+        const GANTRY_W = 1.40;
+        const BEAM_Y = 2.34;
+        const TOP_PULLEY_Y = 2.16;
+
+        const SYSTEMS = [
+            {
+                id: 0,
+                name: 'Single Fixed Pulley',
+                ratio: '1:1',
+                ima: 1,
+                radius: 0.08,
+                maxLift: 0.90,
+                baseLoadY: 0.48,
+                movableBlock: false,
+                // Rope path: Load -> Top(0) -> Effort
+                topSheaves: [{ x: 0.0, dir: -1, speedMult: 1 }],
+                bottomSheaves: [],
+                anchor: null, // Attached directly to load
+                effortX: 0.08,
+                loadX: -0.08,
+                strandsX: [-0.08]
+            },
+            {
+                id: 1,
+                name: 'Single Movable Pulley',
+                ratio: '2:1',
+                ima: 2,
+                radius: 0.08,
+                maxLift: 0.65,
+                baseLoadY: 0.45,
+                movableBlock: true,
+                // Anchor(-0.16, top) -> Bottom(-0.08) -> Top(+0.08) -> Effort(+0.16)
+                topSheaves: [{ x: 0.08, dir: -1, speedMult: 2 }],
+                bottomSheaves: [{ x: -0.08, dir: 1, speedMult: 1 }],
+                anchor: { on: 'top', x: -0.16 },
+                effortX: 0.16,
+                loadX: -0.08,
+                strandsX: [-0.16, 0.0]
+            },
+            {
+                id: 2,
+                name: 'Compound / Gun Tackle',
+                ratio: '3:1',
+                ima: 3,
+                radius: 0.08,
+                maxLift: 0.46,
+                baseLoadY: 0.45,
+                movableBlock: true,
+                // Anchor(-0.22, bottom) -> Top1(-0.14) -> Bottom1(+0.02) -> Top2(+0.18) -> Effort(+0.26)
+                topSheaves: [
+                    { x: -0.14, dir: -1, speedMult: 1 },
+                    { x: 0.18, dir: -1, speedMult: 3 }
+                ],
+                bottomSheaves: [
+                    { x: 0.02, dir: 1, speedMult: 2 }
+                ],
+                anchor: { on: 'bottom', x: -0.22 },
+                effortX: 0.26,
+                loadX: -0.06,
+                strandsX: [-0.22, -0.06, 0.10]
+            },
+            {
+                id: 3,
+                name: 'Double Block & Tackle',
+                ratio: '4:1',
+                ima: 4,
+                radius: 0.07,
+                maxLift: 0.36,
+                baseLoadY: 0.45,
+                movableBlock: true,
+                // Anchor(-0.28, top) -> B1(-0.21) -> T1(-0.07) -> B2(+0.07) -> T2(+0.21) -> Effort(+0.28)
+                topSheaves: [
+                    { x: -0.07, dir: -1, speedMult: 2 },
+                    { x: 0.21, dir: -1, speedMult: 4 }
+                ],
+                bottomSheaves: [
+                    { x: -0.21, dir: 1, speedMult: 1 },
+                    { x: 0.07, dir: 1, speedMult: 3 }
+                ],
+                anchor: { on: 'top', x: -0.28 },
+                effortX: 0.28,
+                loadX: -0.07,
+                strandsX: [-0.28, -0.14, 0.0, 0.14]
+            },
+            {
+                id: 4,
+                name: 'Triple Block & Tackle',
+                ratio: '6:1',
+                ima: 6,
+                radius: 0.06,
+                maxLift: 0.25,
+                baseLoadY: 0.45,
+                movableBlock: true,
+                // Anchor(-0.36, top) -> B1(-0.30) -> T1(-0.18) -> B2(-0.06) -> T2(+0.06) -> B3(+0.18) -> T3(+0.30) -> Effort(+0.36)
+                topSheaves: [
+                    { x: -0.18, dir: -1, speedMult: 2 },
+                    { x: 0.06, dir: -1, speedMult: 4 },
+                    { x: 0.30, dir: -1, speedMult: 6 }
+                ],
+                bottomSheaves: [
+                    { x: -0.30, dir: 1, speedMult: 1 },
+                    { x: -0.06, dir: 1, speedMult: 3 },
+                    { x: 0.18, dir: 1, speedMult: 5 }
+                ],
+                anchor: { on: 'top', x: -0.36 },
+                effortX: 0.36,
+                loadX: -0.06,
+                strandsX: [-0.36, -0.24, -0.12, 0.0, 0.12, 0.24]
+            }
+        ];
+
+        // -------------------------------------------------------------------
+        // 2. APPLICATION STATE
+        // -------------------------------------------------------------------
+        const state = {
+            systemIndex: 3, // Default: 4:1 Double Block & Tackle
+            liftPct: 0,     // 0 to 100
+            massKg: 60,
+            gravity: 9.81,
+            realisticFriction: false,
+            isPlaying: false,
+            playDir: 1,
+            renderMode: 'solid', // 'solid' | 'wireframe' | 'xray'
+            darkTheme: true,
+            showVectors: true,
+            showDims: true
+        };
+
+        // -------------------------------------------------------------------
+        // 3. THREE.JS SCENE, CAMERA, RENDERER & LIGHTING
+        // -------------------------------------------------------------------
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0b1120);
+
+        const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.05, 50);
+        camera.position.set(1.85, 1.85, 2.75);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.15;
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.07;
+        controls.target.set(0, 1.22, 0);
+        controls.minDistance = 0.7;
+        controls.maxDistance = 7.5;
+        controls.maxPolarAngle = Math.PI * 0.495;
+        controls.update();
+
+        // Studio Lights
+        const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.85);
+        scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.25);
+        dirLight.position.set(3.5, 5.5, 4.0);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 1024;
+        dirLight.shadow.mapSize.height = 1024;
+        dirLight.shadow.camera.near = 0.5;
+        dirLight.shadow.camera.far = 15;
+        const d = 2.2;
+        dirLight.shadow.camera.left = -d;
+        dirLight.shadow.camera.right = d;
+        dirLight.shadow.camera.top = d;
+        dirLight.shadow.camera.bottom = -d;
+        scene.add(dirLight);
+
+        const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.5);
+        rimLight.position.set(-3.0, 2.5, -3.0);
+        scene.add(rimLight);
+
+        // Floor & CAD Grid
+        const gridHelperDark = new THREE.GridHelper(10, 20, 0x334155, 0x1e293b);
+        scene.add(gridHelperDark);
+
+        const gridHelperLight = new THREE.GridHelper(10, 20, 0x94a3b8, 0xcbd5e1);
+        gridHelperLight.visible = false;
+        scene.add(gridHelperLight);
+
+        const floorMat = new THREE.ShadowMaterial({ opacity: 0.3 });
+        const floorPlane = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), floorMat);
+        floorPlane.rotation.x = -Math.PI / 2;
+        floorPlane.position.y = -0.002;
+        floorPlane.receiveShadow = true;
+        scene.add(floorPlane);
+
+        // -------------------------------------------------------------------
+        // 4. SHARED CAD MATERIALS
+        // -------------------------------------------------------------------
+        const materials = {
+            gantrySteel: new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.65, roughness: 0.35 }),
+            aluminum: new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.75, roughness: 0.28 }),
+            darkBase: new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5, roughness: 0.5 }),
+            sheaveMetal: new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.22 }),
+            brassBearing: new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.8, roughness: 0.25 }),
+            cheekPlate: new THREE.MeshStandardMaterial({ color: 0x2563eb, metalness: 0.45, roughness: 0.35, transparent: false, opacity: 1 }),
+            hookSteel: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 }),
+            rope: new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.05, roughness: 0.75 }),
+            castIron: new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.55, roughness: 0.6 }),
+            effortHandle: new THREE.MeshStandardMaterial({ color: 0x16a34a, metalness: 0.25, roughness: 0.4 }),
+            vectorLoad: new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x7f1d1d, roughness: 0.3 }),
+            vectorEffort: new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x14532d, roughness: 0.3 }),
+            vectorTension: new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0c4a6e, roughness: 0.3 }),
+            dimLine: new THREE.LineBasicMaterial({ color: 0x60a5fa })
+        };
+
+        // -------------------------------------------------------------------
+        // 5. CAD RIG GROUP (Exportable Geometry) & OVERLAY GROUPS
+        // -------------------------------------------------------------------
+        const cadRigGroup = new THREE.Group();
+        scene.add(cadRigGroup);
+
+        const gantryGroup = new THREE.Group();
+        cadRigGroup.add(gantryGroup);
+
+        const pulleyAssemblyGroup = new THREE.Group();
+        cadRigGroup.add(pulleyAssemblyGroup);
+
+        const vectorsGroup = new THREE.Group();
+        scene.add(vectorsGroup);
+
+        const dimsGroup = new THREE.Group();
+        scene.add(dimsGroup);
+
+        // Build Static Engineering Gantry Test Rig
+        function buildGantry() {
+            // Base plate (1.40m x 0.04m x 0.70m)
+            const base = new THREE.Mesh(new THREE.BoxGeometry(GANTRY_W, 0.04, 0.70), materials.darkBase);
+            base.position.set(0, 0.02, 0);
+            base.receiveShadow = true;
+            base.castShadow = true;
+            gantryGroup.add(base);
+
+            // Vertical Aluminum Extrusion Columns
+            const colX = GANTRY_W / 2 - 0.08;
+            [-colX, colX].forEach(x => {
+                const col = new THREE.Mesh(new THREE.BoxGeometry(0.06, GANTRY_H - 0.04, 0.06), materials.aluminum);
+                col.position.set(x, GANTRY_H / 2 + 0.02, 0);
+                col.castShadow = true;
+                col.receiveShadow = true;
+                gantryGroup.add(col);
+
+                // Base gusset feet
+                const foot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.24), materials.gantrySteel);
+                foot.position.set(x, 0.055, 0);
+                gantryGroup.add(foot);
+            });
+
+            // Top Horizontal I-Beam
+            const beamWeb = new THREE.Mesh(new THREE.BoxGeometry(GANTRY_W + 0.08, 0.08, 0.02), materials.gantrySteel);
+            beamWeb.position.set(0, BEAM_Y, 0);
+            beamWeb.castShadow = true;
+            gantryGroup.add(beamWeb);
+
+            const beamTopFlange = new THREE.Mesh(new THREE.BoxGeometry(GANTRY_W + 0.08, 0.02, 0.12), materials.gantrySteel);
+            beamTopFlange.position.set(0, BEAM_Y + 0.04, 0);
+            beamTopFlange.castShadow = true;
+            gantryGroup.add(beamTopFlange);
+
+            const beamBotFlange = new THREE.Mesh(new THREE.BoxGeometry(GANTRY_W + 0.08, 0.02, 0.12), materials.gantrySteel);
+            beamBotFlange.position.set(0, BEAM_Y - 0.04, 0);
+            beamBotFlange.castShadow = true;
+            gantryGroup.add(beamBotFlange);
+
+            // Vertical Ruler Scale on Left Column (every 10cm)
+            const tickMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+            for (let y = 0.2; y <= 2.2; y += 0.1) {
+                const isMajor = Math.round(y * 10) % 5 === 0;
+                const tick = new THREE.Mesh(new THREE.BoxGeometry(isMajor ? 0.035 : 0.02, 0.006, 0.005), tickMat);
+                tick.position.set(-colX + 0.015, y, 0.032);
+                gantryGroup.add(tick);
+            }
+        }
+        buildGantry();
+
+        // -------------------------------------------------------------------
+        // 6. DYNAMIC PULLEY ASSEMBLY BUILDER
+        // -------------------------------------------------------------------
+        let dynamicRefs = {
+            topWheels: [],
+            bottomWheels: [],
+            movableGroup: null,
+            loadBlockGroup: null,
+            effortGroup: null,
+            ropeSegments: [],
+            vectorArrows: { load: null, effort: null, tensions: [] },
+            calloutAnchors: []
+        };
+
+        // Helper: Create a Detailed Grooved CAD Sheave Wheel
+        function createSheaveMesh(radius) {
+            const group = new THREE.Group();
+            const thickness = 0.036;
+
+            // Outer left & right flanges
+            const flangeGeo = new THREE.CylinderGeometry(radius, radius, 0.007, 32);
+            flangeGeo.rotateX(Math.PI / 2);
+
+            const f1 = new THREE.Mesh(flangeGeo, materials.sheaveMetal);
+            f1.position.z = thickness / 2 - 0.0035;
+            f1.castShadow = true;
+            group.add(f1);
+
+            const f2 = new THREE.Mesh(flangeGeo, materials.sheaveMetal);
+            f2.position.z = -(thickness / 2 - 0.0035);
+            f2.castShadow = true;
+            group.add(f2);
+
+            // Inner recessed groove hub
+            const grooveGeo = new THREE.CylinderGeometry(radius * 0.84, radius * 0.84, thickness - 0.012, 32);
+            grooveGeo.rotateX(Math.PI / 2);
+            const groove = new THREE.Mesh(grooveGeo, materials.gantrySteel);
+            group.add(groove);
+
+            // Brass bearing ring
+            const bearingGeo = new THREE.CylinderGeometry(radius * 0.32, radius * 0.32, thickness + 0.006, 20);
+            bearingGeo.rotateX(Math.PI / 2);
+            const bearing = new THREE.Mesh(bearingGeo, materials.brassBearing);
+            group.add(bearing);
+
+            // Visual rotation spoke bars (so students clearly see wheel rotation!)
+            const spokeGeo = new THREE.BoxGeometry(radius * 1.55, 0.012, thickness + 0.002);
+            const spoke1 = new THREE.Mesh(spokeGeo, materials.darkBase);
+            group.add(spoke1);
+            const spoke2 = new THREE.Mesh(spokeGeo, materials.darkBase);
+            spoke2.rotation.z = Math.PI / 2;
+            group.add(spoke2);
+
+            return group;
+        }
+
+        // Helper: Create Cheek Plates (CAD Housing Bracket) for a Block
+        function createBlockHousing(sheaves, radius, isTop) {
+            const group = new THREE.Group();
+            if (sheaves.length === 0) return group;
+
+            const minX = Math.min(...sheaves.map(s => s.x)) - radius * 0.7;
+            const maxX = Math.max(...sheaves.map(s => s.x)) + radius * 0.7;
+            const width = Math.max(maxX - minX, radius * 1.5);
+            const centerX = (minX + maxX) / 2;
+            const height = radius * 1.65;
+
+            const plateGeo = new THREE.BoxGeometry(width, height, 0.008);
+            const frontPlate = new THREE.Mesh(plateGeo, materials.cheekPlate);
+            frontPlate.position.set(centerX, 0, 0.026);
+            frontPlate.castShadow = true;
+            group.add(frontPlate);
+
+            const backPlate = new THREE.Mesh(plateGeo, materials.cheekPlate);
+            backPlate.position.set(centerX, 0, -0.026);
+            backPlate.castShadow = true;
+            group.add(backPlate);
+
+            // Axles through each sheave
+            sheaves.forEach(s => {
+                const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.068, 16).rotateX(Math.PI / 2), materials.hookSteel);
+                axle.position.set(s.x, 0, 0);
+                group.add(axle);
+            });
+
+            // Mounting bracket to top I-beam or bottom hook
+            const stemH = isTop ? (BEAM_Y - 0.04 - TOP_PULLEY_Y) : 0.12;
+            const stem = new THREE.Mesh(new THREE.BoxGeometry(0.035, stemH, 0.04), materials.hookSteel);
+            stem.position.set(centerX, isTop ? stemH / 2 + radius * 0.4 : -(stemH / 2 + radius * 0.4), 0);
+            group.add(stem);
+
+            return group;
+        }
+
+        // Helper: Create 3D Force Arrow
+        function createForceArrow(material) {
+            const group = new THREE.Group();
+            const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 1, 14), material);
+            shaft.name = 'shaft';
+            const head = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.075, 16), material);
+            head.name = 'head';
+            group.add(shaft, head);
+            return group;
+        }
+
+        function setArrowTransform(arrow, origin, dirY, length) {
+            const clampedLen = Math.max(0.14, Math.min(0.65, length));
+            arrow.position.copy(origin);
+            const shaft = arrow.getObjectByName('shaft');
+            const head = arrow.getObjectByName('head');
+            const shaftLen = Math.max(0.05, clampedLen - 0.075);
+            shaft.scale.set(1, shaftLen, 1);
+            shaft.position.y = dirY * (shaftLen / 2);
+            head.position.y = dirY * (shaftLen + 0.0375);
+            head.rotation.z = dirY > 0 ? 0 : Math.PI;
+        }
+
+        // Clear and Rebuild Selected Pulley System
+        function buildPulleySystem(sysIdx) {
+            // Dispose old meshes
+            while (pulleyAssemblyGroup.children.length > 0) {
+                pulleyAssemblyGroup.remove(pulleyAssemblyGroup.children[0]);
+            }
+            while (vectorsGroup.children.length > 0) {
+                vectorsGroup.remove(vectorsGroup.children[0]);
+            }
+            while (dimsGroup.children.length > 0) {
+                dimsGroup.remove(dimsGroup.children[0]);
+            }
+
+            const sys = SYSTEMS[sysIdx];
+            const R = sys.radius;
+            const ropeR = 0.0085;
+
+            dynamicRefs = {
+                topWheels: [],
+                bottomWheels: [],
+                movableGroup: new THREE.Group(),
+                loadBlockGroup: new THREE.Group(),
+                effortGroup: new THREE.Group(),
+                ropeSegments: [],
+                vectorArrows: { load: null, effort: null, tensions: [] }
+            };
+
+            // 1. Top Fixed Block & Sheaves
+            const topGroup = new THREE.Group();
+            topGroup.position.y = TOP_PULLEY_Y;
+            topGroup.add(createBlockHousing(sys.topSheaves, R, true));
+
+            sys.topSheaves.forEach(s => {
+                const wheel = createSheaveMesh(R);
+                wheel.position.set(s.x, 0, 0);
+                topGroup.add(wheel);
+                dynamicRefs.topWheels.push({ mesh: wheel, dir: s.dir, speedMult: s.speedMult });
+
+                // Rope wrap half-torus over top sheave
+                const wrap = new THREE.Mesh(new THREE.TorusGeometry(R * 0.91, ropeR, 10, 24, Math.PI), materials.rope);
+                wrap.position.set(s.x, 0, 0);
+                topGroup.add(wrap);
+            });
+            pulleyAssemblyGroup.add(topGroup);
+
+            // Top Fixed Anchor Eye (if applicable)
+            if (sys.anchor && sys.anchor.on === 'top') {
+                const anchorEye = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.007, 10, 20), materials.hookSteel);
+                anchorEye.position.set(sys.anchor.x, TOP_PULLEY_Y, 0);
+                pulleyAssemblyGroup.add(anchorEye);
+
+                const anchorStem = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, BEAM_Y - 0.04 - TOP_PULLEY_Y, 12), materials.hookSteel);
+                anchorStem.position.set(sys.anchor.x, (BEAM_Y - 0.04 + TOP_PULLEY_Y) / 2, 0);
+                pulleyAssemblyGroup.add(anchorStem);
+            }
+
+            // 2. Bottom Movable Block & Sheaves (if movableBlock)
+            if (sys.movableBlock) {
+                dynamicRefs.movableGroup.add(createBlockHousing(sys.bottomSheaves, R, false));
+                sys.bottomSheaves.forEach(s => {
+                    const wheel = createSheaveMesh(R);
+                    wheel.position.set(s.x, 0, 0);
+                    dynamicRefs.movableGroup.add(wheel);
+                    dynamicRefs.bottomWheels.push({ mesh: wheel, dir: s.dir, speedMult: s.speedMult });
+
+                    // Rope wrap half-torus under bottom sheave
+                    const wrap = new THREE.Mesh(new THREE.TorusGeometry(R * 0.91, ropeR, 10, 24, Math.PI), materials.rope);
+                    wrap.position.set(s.x, 0, 0);
+                    wrap.rotation.z = Math.PI;
+                    dynamicRefs.movableGroup.add(wrap);
+                });
+
+                if (sys.anchor && sys.anchor.on === 'bottom') {
+                    const bAnchor = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.006, 10, 20), materials.hookSteel);
+                    bAnchor.position.set(sys.anchor.x, 0, 0);
+                    dynamicRefs.movableGroup.add(bAnchor);
+                }
+                pulleyAssemblyGroup.add(dynamicRefs.movableGroup);
+            }
+
+            // 3. Calibrated Heavy Cast-Iron Load Block
+            const loadW = 0.34, loadH = 0.28, loadD = 0.24;
+            const weightMesh = new THREE.Mesh(new THREE.BoxGeometry(loadW, loadH, loadD), materials.castIron);
+            weightMesh.castShadow = true;
+            weightMesh.receiveShadow = true;
+            dynamicRefs.loadBlockGroup.add(weightMesh);
+
+            // Top Lifting Shackle on Load
+            const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.01, 10, 20, Math.PI), materials.hookSteel);
+            shackle.position.y = loadH / 2;
+            dynamicRefs.loadBlockGroup.add(shackle);
+
+            // Red accent collar
+            const collar = new THREE.Mesh(new THREE.BoxGeometry(loadW + 0.008, 0.035, loadD + 0.008), materials.vectorLoad);
+            collar.position.y = loadH / 2 - 0.035;
+            dynamicRefs.loadBlockGroup.add(collar);
+
+            pulleyAssemblyGroup.add(dynamicRefs.loadBlockGroup);
+
+            // 4. Effort Pull Handle & Visual Dynamometer
+            const handleBar = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.18, 16).rotateZ(Math.PI / 2), materials.effortHandle);
+            dynamicRefs.effortGroup.add(handleBar);
+
+            const dynaBody = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.11, 16), materials.aluminum);
+            dynaBody.position.y = 0.075;
+            dynamicRefs.effortGroup.add(dynaBody);
+
+            pulleyAssemblyGroup.add(dynamicRefs.effortGroup);
+
+            // 5. Dynamic Vertical Rope Segments (1 per supporting strand + 1 effort pull strand)
+            const numSegments = sys.strandsX.length + 1;
+            for (let i = 0; i < numSegments; i++) {
+                const seg = new THREE.Mesh(new THREE.CylinderGeometry(ropeR, ropeR, 1, 12), materials.rope);
+                seg.castShadow = true;
+                pulleyAssemblyGroup.add(seg);
+                dynamicRefs.ropeSegments.push(seg);
+            }
+
+            // 6. 3D Force Vectors
+            dynamicRefs.vectorArrows.load = createForceArrow(materials.vectorLoad);
+            vectorsGroup.add(dynamicRefs.vectorArrows.load);
+
+            dynamicRefs.vectorArrows.effort = createForceArrow(materials.vectorEffort);
+            vectorsGroup.add(dynamicRefs.vectorArrows.effort);
+
+            sys.strandsX.forEach(() => {
+                const tArrow = createForceArrow(materials.vectorTension);
+                vectorsGroup.add(tArrow);
+                dynamicRefs.vectorArrows.tensions.push(tArrow);
+            });
+
+            // 7. 3D CAD Dimension Lines (Gantry Height & Base Width)
+            addDimLine(new THREE.Vector3(-GANTRY_W / 2 - 0.18, 0, 0), new THREE.Vector3(-GANTRY_W / 2 - 0.18, GANTRY_H, 0));
+            addDimLine(new THREE.Vector3(-GANTRY_W / 2, 0.02, 0.45), new THREE.Vector3(GANTRY_W / 2, 0.02, 0.45));
+
+            applyRenderMode();
+            updateSimulation();
+        }
+
+        function addDimLine(p1, p2) {
+            const geo = new THREE.BufferGeometry().setFromPoints([p1, p2]);
+            const line = new THREE.Line(geo, materials.dimLine);
+            dimsGroup.add(line);
+        }
+
+        // -------------------------------------------------------------------
+        // 7. PHYSICS CALCULATION & 3D POSE UPDATE
+        // -------------------------------------------------------------------
+        function getPhysics() {
+            const sys = SYSTEMS[state.systemIndex];
+            const loadForce = state.massKg * state.gravity;
+            const numSheaves = sys.topSheaves.length + sys.bottomSheaves.length;
+            const eff = state.realisticFriction ? Math.pow(0.96, numSheaves) : 1.0;
+            const ama = sys.ima * eff;
+            const effortForce = loadForce / ama;
+            const tensionPerStrand = loadForce / sys.ima;
+
+            const liftH = (state.liftPct / 100) * sys.maxLift;
+            const pullD = liftH * sys.ima;
+            const workOut = loadForce * liftH;
+            const workIn = effortForce * pullD;
+
+            return { sys, loadForce, eff, ama, effortForce, tensionPerStrand, liftH, pullD, workOut, workIn };
+        }
+
+        function updateSimulation() {
+            const p = getPhysics();
+            const sys = p.sys;
+
+            // Vertical positions
+            const loadY = sys.baseLoadY + p.liftH;
+            const movableY = loadY + 0.30; // Movable block sits cleanly above load shackle
+            const effortStartY = 1.92;
+            const effortY = Math.max(0.16, effortStartY - p.pullD);
+
+            // Position Load & Movable Block
+            dynamicRefs.loadBlockGroup.position.set(sys.loadX, loadY, 0);
+            if (sys.movableBlock) {
+                dynamicRefs.movableGroup.position.set(0, movableY, 0);
+            }
+            dynamicRefs.effortGroup.position.set(sys.effortX, effortY, 0);
+
+            // Update Vertical Rope Segments
+            const bottomAttachY = sys.movableBlock ? movableY : (loadY + 0.14);
+            sys.strandsX.forEach((sx, idx) => {
+                const seg = dynamicRefs.ropeSegments[idx];
+                const len = Math.max(0.05, TOP_PULLEY_Y - bottomAttachY);
+                seg.scale.set(1, len, 1);
+                seg.position.set(sx, (TOP_PULLEY_Y + bottomAttachY) / 2, 0);
+            });
+
+            // Effort Pull Strand (last segment)
+            const effortSeg = dynamicRefs.ropeSegments[sys.strandsX.length];
+            const effortLen = Math.max(0.05, TOP_PULLEY_Y - (effortY + 0.11));
+            effortSeg.scale.set(1, effortLen, 1);
+            effortSeg.position.set(sys.effortX, (TOP_PULLEY_Y + effortY + 0.11) / 2, 0);
+
+            // Rotate Every Sheave Wheel Based on Exact Rope Travel
+            dynamicRefs.topWheels.forEach(w => {
+                const linearDist = p.liftH * w.speedMult;
+                w.mesh.rotation.z = w.dir * (linearDist / sys.radius);
+            });
+            dynamicRefs.bottomWheels.forEach(w => {
+                const linearDist = p.liftH * w.speedMult;
+                w.mesh.rotation.z = w.dir * (linearDist / sys.radius);
+            });
+
+            // Update 3D Force Vectors
+            vectorsGroup.visible = state.showVectors;
+            dimsGroup.visible = state.showDims;
+
+            if (state.showVectors) {
+                const scaleF = 0.00055;
+                setArrowTransform(
+                    dynamicRefs.vectorArrows.load,
+                    new THREE.Vector3(sys.loadX, loadY - 0.15, 0.14),
+                    -1,
+                    p.loadForce * scaleF
+                );
+                setArrowTransform(
+                    dynamicRefs.vectorArrows.effort,
+                    new THREE.Vector3(sys.effortX, effortY - 0.04, 0.06),
+                    -1,
+                    p.effortForce * scaleF
+                );
+                const midStrandY = (TOP_PULLEY_Y + bottomAttachY) / 2 - 0.12;
+                sys.strandsX.forEach((sx, idx) => {
+                    setArrowTransform(
+                        dynamicRefs.vectorArrows.tensions[idx],
+                        new THREE.Vector3(sx, midStrandY, 0.04),
+                        1,
+                        p.tensionPerStrand * scaleF
+                    );
+                });
+            }
+
+            // Update Telemetry HUD
+            document.getElementById('header-ima-badge').textContent = sys.ratio;
+            document.getElementById('header-sys-name').textContent = sys.name;
+
+            const pctLess = Math.max(0, Math.round((1 - 1 / p.ama) * 100));
+            document.getElementById('multiplier-badge').textContent =
+                `${p.ama.toFixed(1)}× MULTIPLIER • ${pctLess}% LESS EFFORT`;
+
+            document.getElementById('val-effort-n').textContent = `${p.effortForce.toFixed(1)} N`;
+            document.getElementById('val-effort-kg').textContent = `≈ ${(p.effortForce / state.gravity).toFixed(1)} kgf`;
+            document.getElementById('val-load-n').textContent = `${p.loadForce.toFixed(1)} N`;
+            document.getElementById('val-load-kg').textContent = `${state.massKg.toFixed(0)} kg mass`;
+
+            document.getElementById('val-strands').textContent = `${sys.ima} (${sys.ratio})`;
+            document.getElementById('val-dist').textContent = `${p.pullD.toFixed(2)} / ${p.liftH.toFixed(2)}m`;
+            document.getElementById('val-work').textContent = `${p.workIn.toFixed(0)} / ${p.workOut.toFixed(0)} J`;
+
+            document.getElementById('val-lift-pct').textContent = `${Math.round(state.liftPct)}%`;
+            document.getElementById('mobile-lift-pct').textContent = `${Math.round(state.liftPct)}%`;
+            document.getElementById('val-ama').textContent = p.ama.toFixed(2);
+            document.getElementById('val-eff').textContent = `${(p.eff * 100).toFixed(1)}%`;
+        }
+
+        // -------------------------------------------------------------------
+        // 8. 2D-PROJECTED 3D CALLOUT LABELS (Dimensions & Newton Values)
+        // -------------------------------------------------------------------
+        const labelsLayer = document.getElementById('labels-layer');
+        const labelPool = [];
+
+        function projectToScreen(vec3) {
+            const v = vec3.clone().project(camera);
+            if (v.z > 1) return null;
+            return {
+                x: (v.x * 0.5 + 0.5) * window.innerWidth,
+                y: (-v.y * 0.5 + 0.5) * window.innerHeight
+            };
+        }
+
+        function updateLabels() {
+            const p = getPhysics();
+            const sys = p.sys;
+            const loadY = sys.baseLoadY + p.liftH;
+            const movableY = loadY + 0.30;
+            const effortY = Math.max(0.16, 1.92 - p.pullD);
+            const bottomAttachY = sys.movableBlock ? movableY : (loadY + 0.14);
+
+            const items = [];
+
+            if (state.showDims) {
+                items.push({ pos: new THREE.Vector3(-GANTRY_W / 2 - 0.18, GANTRY_H / 2, 0), text: `H: ${GANTRY_H.toFixed(2)} m`, cls: 'cad-label-dim' });
+                items.push({ pos: new THREE.Vector3(0, 0.04, 0.48), text: `W: ${GANTRY_W.toFixed(2)} m`, cls: 'cad-label-dim' });
+                items.push({ pos: new THREE.Vector3(sys.topSheaves[0].x, TOP_PULLEY_Y + 0.16, 0.08), text: `Ø ${Math.round(sys.radius * 2000)} mm`, cls: 'cad-label-dim' });
+                if (p.liftH > 0.01) {
+                    items.push({ pos: new THREE.Vector3(sys.loadX - 0.25, loadY, 0), text: `Δh: ${p.liftH.toFixed(2)} m`, cls: 'cad-label-dim' });
+                    items.push({ pos: new THREE.Vector3(sys.effortX + 0.22, effortY + 0.06, 0), text: `Δd: ${p.pullD.toFixed(2)} m`, cls: 'cad-label-dim' });
+                }
+            }
+
+            if (state.showVectors) {
+                items.push({ pos: new THREE.Vector3(sys.loadX, loadY - 0.32, 0.16), text: `LOAD ${p.loadForce.toFixed(0)} N`, cls: 'cad-label-load' });
+                items.push({ pos: new THREE.Vector3(sys.effortX, effortY - 0.16, 0.10), text: `EFFORT ${p.effortForce.toFixed(0)} N`, cls: 'cad-label-effort' });
+
+                // Show tension label on first and last strand (or all if <= 4) to prevent clutter
+                const midY = (TOP_PULLEY_Y + bottomAttachY) / 2 + 0.08;
+                sys.strandsX.forEach((sx, idx) => {
+                    if (sys.strandsX.length <= 4 || idx % 2 === 0) {
+                        items.push({ pos: new THREE.Vector3(sx, midY, 0.06), text: `${p.tensionPerStrand.toFixed(0)}N`, cls: 'cad-label-tension' });
+                    }
+                });
+            }
+
+            // Ensure pool size
+            while (labelPool.length < items.length) {
+                const el = document.createElement('div');
+                el.className = 'cad-label';
+                labelsLayer.appendChild(el);
+                labelPool.push(el);
+            }
+
+            for (let i = 0; i < labelPool.length; i++) {
+                const el = labelPool[i];
+                if (i >= items.length) {
+                    el.style.display = 'none';
+                    continue;
+                }
+                const pt = projectToScreen(items[i].pos);
+                if (!pt) {
+                    el.style.display = 'none';
+                } else {
+                    el.style.display = 'block';
+                    el.className = `cad-label ${items[i].cls}`;
+                    el.textContent = items[i].text;
+                    el.style.left = `${pt.x}px`;
+                    el.style.top = `${pt.y}px`;
+                }
+            }
+        }
+
+        // -------------------------------------------------------------------
+        // 9. RENDER MODES & CAMERA PRESETS
+        // -------------------------------------------------------------------
+        function applyRenderMode() {
+            const isWire = state.renderMode === 'wireframe';
+            const isXray = state.renderMode === 'xray';
+
+            cadRigGroup.traverse(obj => {
+                if (obj.isMesh && obj.material) {
+                    obj.material.wireframe = isWire;
+                }
+            });
+
+            materials.cheekPlate.transparent = isXray;
+            materials.cheekPlate.opacity = isXray ? 0.24 : 1.0;
+            materials.cheekPlate.depthWrite = !isXray;
+            materials.cheekPlate.needsUpdate = true;
+        }
+
+        const CAMERA_PRESETS = {
+            iso:     { pos: [1.85, 1.85, 2.75], target: [0, 1.22, 0] },
+            front:   { pos: [0.0, 1.30, 3.10],  target: [0, 1.25, 0] },
+            side:    { pos: [3.00, 1.30, 0.0],  target: [0, 1.25, 0] },
+            top:     { pos: [0.0, 4.10, 0.35],  target: [0, 1.25, 0] },
+            pulleys: { pos: [0.65, 1.95, 1.15], target: [0, 1.75, 0] }
+        };
+
+        let camAnim = null;
+        function setCameraPreset(key) {
+            const p = CAMERA_PRESETS[key];
+            if (!p) return;
+            camAnim = {
+                startPos: camera.position.clone(),
+                endPos: new THREE.Vector3(...p.pos),
+                startTgt: controls.target.clone(),
+                endTgt: new THREE.Vector3(...p.target),
+                t: 0
+            };
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                const active = btn.dataset.cam === key;
+                btn.classList.toggle('bg-blue-600', active);
+                btn.classList.toggle('text-white', active);
+                if (!active) btn.classList.add('bg-slate-500/20');
+                else btn.classList.remove('bg-slate-500/20');
+            });
+        }
+
+        // -------------------------------------------------------------------
+        // 10. REAL 3D CAD EXPORTERS (.STL & .OBJ)
+        // -------------------------------------------------------------------
+        function showToast(msg) {
+            const t = document.getElementById('toast');
+            t.textContent = msg;
+            t.classList.remove('opacity-0', 'translate-y-3');
+            setTimeout(() => t.classList.add('opacity-0', 'translate-y-3'), 2600);
+        }
+
+        function triggerDownload(content, filename, mime) {
+            const blob = new Blob([content], { type: mime });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function exportSTL() {
+            try {
+                cadRigGroup.updateMatrixWorld(true);
+                let stl = 'solid PulleyCAD_Rig\n';
+                const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3();
+                const cb = new THREE.Vector3(), ab = new THREE.Vector3();
+
+                cadRigGroup.traverse(obj => {
+                    if (!obj.isMesh || !obj.geometry) return;
+                    const geo = obj.geometry;
+                    const pos = geo.attributes.position;
+                    if (!pos) return;
+                    const index = geo.index;
+                    const mat = obj.matrixWorld;
+
+                    const addTri = (i1, i2, i3) => {
+                        vA.fromBufferAttribute(pos, i1).applyMatrix4(mat);
+                        vB.fromBufferAttribute(pos, i2).applyMatrix4(mat);
+                        vC.fromBufferAttribute(pos, i3).applyMatrix4(mat);
+                        cb.subVectors(vC, vB);
+                        ab.subVectors(vA, vB);
+                        cb.cross(ab).normalize();
+                        stl += `facet normal ${cb.x.toFixed(5)} ${cb.y.toFixed(5)} ${cb.z.toFixed(5)}\n  outer loop\n`;
+                        stl += `    vertex ${vA.x.toFixed(5)} ${vA.y.toFixed(5)} ${vA.z.toFixed(5)}\n`;
+                        stl += `    vertex ${vB.x.toFixed(5)} ${vB.y.toFixed(5)} ${vB.z.toFixed(5)}\n`;
+                        stl += `    vertex ${vC.x.toFixed(5)} ${vC.y.toFixed(5)} ${vC.z.toFixed(5)}\n`;
+                        stl += `  endloop\nendfacet\n`;
+                    };
+
+                    if (index) {
+                        for (let i = 0; i < index.count; i += 3) {
+                            addTri(index.getX(i), index.getX(i + 1), index.getX(i + 2));
+                        }
+                    } else {
+                        for (let i = 0; i < pos.count; i += 3) {
+                            addTri(i, i + 1, i + 2);
+                        }
+                    }
+                });
+                stl += 'endsolid PulleyCAD_Rig\n';
+                const sysName = SYSTEMS[state.systemIndex].ratio.replace(':', '-');
+                triggerDownload(stl, `pulley_cad_${sysName}.stl`, 'model/stl');
+                showToast(`Exported pulley_cad_${sysName}.stl`);
+            } catch (err) {
+                showToast('Export failed: ' + err.message);
+            }
+        }
+
+        function exportOBJ() {
+            try {
+                cadRigGroup.updateMatrixWorld(true);
+                let objStr = '# PulleyCAD 3D Export\n';
+                let vertexOffset = 1;
+                const v = new THREE.Vector3();
+
+                cadRigGroup.traverse(mesh => {
+                    if (!mesh.isMesh || !mesh.geometry) return;
+                    const geo = mesh.geometry;
+                    const pos = geo.attributes.position;
+                    if (!pos) return;
+                    const mat = mesh.matrixWorld;
+
+                    for (let i = 0; i < pos.count; i++) {
+                        v.fromBufferAttribute(pos, i).applyMatrix4(mat);
+                        objStr += `v ${v.x.toFixed(5)} ${v.y.toFixed(5)} ${v.z.toFixed(5)}\n`;
+                    }
+                    const index = geo.index;
+                    if (index) {
+                        for (let i = 0; i < index.count; i += 3) {
+                            objStr += `f ${index.getX(i) + vertexOffset} ${index.getX(i + 1) + vertexOffset} ${index.getX(i + 2) + vertexOffset}\n`;
+                        }
+                    } else {
+                        for (let i = 0; i < pos.count; i += 3) {
+                            objStr += `f ${i + vertexOffset} ${i + 1 + vertexOffset} ${i + 2 + vertexOffset}\n`;
+                        }
+                    }
+                    vertexOffset += pos.count;
+                });
+                const sysName = SYSTEMS[state.systemIndex].ratio.replace(':', '-');
+                triggerDownload(objStr, `pulley_cad_${sysName}.obj`, 'text/plain');
+                showToast(`Exported pulley_cad_${sysName}.obj`);
+            } catch (err) {
+                showToast('Export failed: ' + err.message);
+            }
+        }
+
+        // -------------------------------------------------------------------
+        // 11. UI EVENT LISTENERS
+        // -------------------------------------------------------------------
+        // System Selector Buttons
+        document.querySelectorAll('.sys-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const idx = parseInt(btn.dataset.sys, 10);
+                state.systemIndex = idx;
+                state.liftPct = 0;
+                document.getElementById('slider-lift').value = 0;
+                document.getElementById('slider-lift-mobile').value = 0;
+
+                document.querySelectorAll('.sys-btn').forEach(b => {
+                    const active = parseInt(b.dataset.sys, 10) === idx;
+                    b.classList.toggle('border-blue-500', active);
+                    b.classList.toggle('bg-blue-500/15', active);
+                    b.classList.toggle('border-slate-500/25', !active);
+                    const badge = b.querySelector('span');
+                    badge.classList.toggle('bg-blue-500', active);
+                    badge.classList.toggle('text-white', active);
+                    badge.classList.toggle('bg-slate-500/20', !active);
+                });
+
+                buildPulleySystem(idx);
+            });
+        });
+
+        // Synced Lift Sliders (Desktop + Mobile)
+        function onLiftChange(val) {
+            state.liftPct = parseFloat(val);
+            document.getElementById('slider-lift').value = state.liftPct;
+            document.getElementById('slider-lift-mobile').value = state.liftPct;
+            updateSimulation();
+        }
+        document.getElementById('slider-lift').addEventListener('input', e => onLiftChange(e.target.value));
+        document.getElementById('slider-lift-mobile').addEventListener('input', e => onLiftChange(e.target.value));
+
+        // Play / Pause Auto-Cycle
+        function togglePlay() {
+            state.isPlaying = !state.isPlaying;
+            document.querySelectorAll('.play-icon').forEach(el => el.classList.toggle('hidden', state.isPlaying));
+            document.querySelectorAll('.pause-icon').forEach(el => el.classList.toggle('hidden', !state.isPlaying));
+            document.getElementById('play-label').textContent = state.isPlaying ? 'Pause' : 'Auto-Cycle';
+        }
+        document.getElementById('btn-play').addEventListener('click', togglePlay);
+        document.getElementById('btn-play-mobile').addEventListener('click', togglePlay);
+
+        // Reset Button
+        document.getElementById('btn-reset').addEventListener('click', () => {
+            if (state.isPlaying) togglePlay();
+            onLiftChange(0);
+            setCameraPreset('iso');
+        });
+
+        // Load Mass Slider
+        document.getElementById('slider-mass').addEventListener('input', e => {
+            state.massKg = parseFloat(e.target.value);
+            document.getElementById('val-mass-label').textContent = `${state.massKg} kg`;
+            updateSimulation();
+        });
+
+        // Gravity Selector
+        document.getElementById('select-gravity').addEventListener('change', e => {
+            state.gravity = parseFloat(e.target.value);
+            updateSimulation();
+        });
+
+        // Friction Toggle
+        document.getElementById('btn-friction').addEventListener('click', () => {
+            state.realisticFriction = !state.realisticFriction;
+            const btn = document.getElementById('btn-friction');
+            const readout = document.getElementById('friction-readout');
+            if (state.realisticFriction) {
+                btn.textContent = 'Realistic (4%/shv)';
+                btn.className = 'w-full rounded-xl px-2.5 py-1.5 text-xs font-bold border border-amber-500/40 bg-amber-500/15 text-amber-400 transition';
+                readout.classList.remove('hidden');
+            } else {
+                btn.textContent = 'Ideal (100%)';
+                btn.className = 'w-full rounded-xl px-2.5 py-1.5 text-xs font-bold border border-emerald-500/40 bg-emerald-500/15 text-emerald-400 transition';
+                readout.classList.add('hidden');
+            }
+            updateSimulation();
+        });
+
+        // Render Mode Buttons
+        document.querySelectorAll('.mode-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                state.renderMode = btn.dataset.mode;
+                document.querySelectorAll('.mode-btn').forEach(b => {
+                    const active = b.dataset.mode === state.renderMode;
+                    b.classList.toggle('bg-blue-600', active);
+                    b.classList.toggle('text-white', active);
+                    b.classList.toggle('bg-slate-500/20', !active);
+                });
+                applyRenderMode();
+            });
+        });
+
+        // Overlay Toggles
+        document.getElementById('toggle-vectors').addEventListener('click', function () {
+            state.showVectors = !state.showVectors;
+            this.classList.toggle('opacity-45', !state.showVectors);
+            updateSimulation();
+        });
+        document.getElementById('toggle-dims').addEventListener('click', function () {
+            state.showDims = !state.showDims;
+            this.classList.toggle('opacity-45', !state.showDims);
+            updateSimulation();
+        });
+
+        // Camera Presets
+        document.querySelectorAll('.cam-btn').forEach(btn => {
+            btn.addEventListener('click', () => setCameraPreset(btn.dataset.cam));
+        });
+
+        // Theme Toggle (Dark Blueprint vs Light Studio CAD)
+        document.getElementById('btn-theme').addEventListener('click', () => {
+            state.darkTheme = !state.darkTheme;
+            scene.background = new THREE.Color(state.darkTheme ? 0x0b1120 : 0xf1f5f9);
+            gridHelperDark.visible = state.darkTheme;
+            gridHelperLight.visible = !state.darkTheme;
+            document.getElementById('icon-sun').classList.toggle('hidden', !state.darkTheme);
+            document.getElementById('icon-moon').classList.toggle('hidden', state.darkTheme);
+
+            document.querySelectorAll('.cad-glass-dark, .cad-glass-light').forEach(el => {
+                el.classList.toggle('cad-glass-dark', state.darkTheme);
+                el.classList.toggle('cad-glass-light', !state.darkTheme);
+            });
+        });
+
+        // Mobile Drawer Open / Close
+        const drawer = document.getElementById('control-drawer');
+        document.getElementById('btn-open-drawer').addEventListener('click', () => {
+            drawer.classList.remove('translate-y-full');
+        });
+        document.getElementById('btn-close-drawer').addEventListener('click', () => {
+            drawer.classList.add('translate-y-full');
+        });
+
+        // Project Guide Modal
+        const guideModal = document.getElementById('guide-modal');
+        document.getElementById('btn-guide').addEventListener('click', () => guideModal.classList.remove('hidden'));
+        document.getElementById('btn-close-guide').addEventListener('click', () => guideModal.classList.add('hidden'));
+        guideModal.addEventListener('click', e => { if (e.target === guideModal) guideModal.classList.add('hidden'); });
+
+        // Export Dropdown
+        const exportDrop = document.getElementById('export-dropdown');
+        document.getElementById('btn-export-toggle').addEventListener('click', e => {
+            e.stopPropagation();
+            exportDrop.classList.toggle('hidden');
+        });
+        document.addEventListener('click', () => exportDrop.classList.add('hidden'));
+        document.getElementById('btn-export-stl').addEventListener('click', () => { exportDrop.classList.add('hidden'); exportSTL(); });
+        document.getElementById('btn-export-obj').addEventListener('click', () => { exportDrop.classList.add('hidden'); exportOBJ(); });
+
+        // Resize Handler
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // -------------------------------------------------------------------
+        // 12. ANIMATION LOOP (Started on window.onload)
+        // -------------------------------------------------------------------
+        let lastTime = performance.now();
+
+        function animate(now) {
+            requestAnimationFrame(animate);
+            const dt = Math.min(0.05, (now - lastTime) / 1000);
+            lastTime = now;
+
+            // Auto-Cycle Lift Animation
+            if (state.isPlaying) {
+                state.liftPct += state.playDir * dt * 28;
+                if (state.liftPct >= 100) { state.liftPct = 100; state.playDir = -1; }
+                if (state.liftPct <= 0)   { state.liftPct = 0;   state.playDir = 1; }
+                document.getElementById('slider-lift').value = state.liftPct;
+                document.getElementById('slider-lift-mobile').value = state.liftPct;
+                updateSimulation();
+            }
+
+            // Smooth Camera Preset Transition
+            if (camAnim) {
+                camAnim.t = Math.min(1, camAnim.t + dt * 3.2);
+                const ease = 1 - Math.pow(1 - camAnim.t, 3);
+                camera.position.lerpVectors(camAnim.startPos, camAnim.endPos, ease);
+                controls.target.lerpVectors(camAnim.startTgt, camAnim.endTgt, ease);
+                if (camAnim.t >= 1) camAnim = null;
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+            updateLabels();
+        }
+
+        window.onload = function () {
+            buildPulleySystem(state.systemIndex);
+            lastTime = performance.now();
+            animate(lastTime);
+        };
+    })();
+    </script>
+</body>
+</html>
